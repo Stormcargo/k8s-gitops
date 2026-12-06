@@ -53,10 +53,11 @@
   packageRules: [
     {
       description: [
-        'Auto merge aiden-exporter',
+        'Auto merge my own images',
       ],
       matchPackageNames: [
         'ghcr.io/stormcargo/aiden-exporter',
+        'ghcr.io/stormcargo/eoy-countdown',
       ],
       automerge: true,
       automergeType: 'branch',
