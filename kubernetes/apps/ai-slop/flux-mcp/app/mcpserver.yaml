@@ -4,7 +4,7 @@ kind: MCPServer
 metadata:
   name: flux
 spec:
-  image: ghcr.io/controlplaneio-fluxcd/flux-operator-mcp:v0.63.1@sha256:556f9fbef8c10c6ded833463dc830708e82043cfe819296ade4fef32f87f8dd2
+  image: ghcr.io/controlplaneio-fluxcd/flux-operator-mcp:v0.65.0@sha256:8e9ffd605058311e89f9e72f88c9f88f7bb2d858535913299a6940ab89f74008
   # Stateless streamable HTTP (MCP spec 2026-07-28); the legacy sse transport was removed upstream.
   transport: streamable-http
   mcpPort: 9090
