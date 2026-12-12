@@ -4,7 +4,7 @@ kind: MCPServer
 metadata:
   name: grafana
 spec:
-  image: docker.io/grafana/mcp-grafana:2.3.0-alpine@sha256:2483fbc37154988cedda2893abc7d005b9b428147047c8a8e60b8d92d1d0227b
+  image: docker.io/grafana/mcp-grafana:2.8.0-alpine@sha256:4d61ec16f4dfe68ab56ef48b5206b6943598ee9eb1624578353542a25db4ff63
   args: ["-t", "stdio"]
   transport: stdio
   groupRef:
