@@ -1,0 +1,198 @@
+---
+# yaml-language-server: $schema=https://raw.githubusercontent.com/bjw-s/helm-charts/main/charts/other/app-template/schemas/helmrelease-helm-v2.schema.json
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: &app hermes
+  namespace: ai-slop
+spec:
+  interval: 30m
+  chartRef:
+    kind: OCIRepository
+    name: app-template
+    namespace: flux-system
+  values:
+    controllers:
+      hermes:
+        annotations:
+          reloader.stakater.com/auto: "true"
+        # One PVC writer, and the gateway owns the profile exclusively.
+        strategy: Recreate
+        initContainers:
+          # Runs as root on purpose: it repairs ownership after a volsync
+          # restore before the agent starts.
+          init:
+            image:
+              repository: docker.io/library/alpine
+              tag: "3.25"
+            command:
+              - /bin/sh
+              - -c
+              - |
+                set -eu
+                chown -R 10000:10000 /opt/data
+                install -d -m 0700 -o 10000 -g 10000 /opt/data/workspace
+
+                # Seeded ONCE. mcp_servers / providers / model must be owned by
+                # the profile, never by /etc/hermes: upstream documents that a
+                # Dashboard config save strips exactly those keys from the
+                # profile when they also appear in the machine overlay.
+                # After first boot the agent owns this file.
+                if [ ! -f /opt/data/config.yaml ]; then
+                  install -m 0600 -o 10000 -g 10000 \
+                    /etc/hermes-seed/profile-config.yaml /opt/data/config.yaml
+                fi
+            securityContext:
+              runAsUser: 0
+              runAsGroup: 0
+              readOnlyRootFilesystem: true
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop: ["ALL"]
+                add: ["CHOWN", "FOWNER", "DAC_OVERRIDE"]
+            resources:
+              requests:
+                cpu: 10m
+              limits:
+                memory: 128Mi
+        containers:
+          app:
+            image:
+              repository: docker.io/nousresearch/hermes-agent
+              tag: v1.0.0@sha256:0e964bd756f03328d591d12e5457259fdc494f014defc800dfe36798f9d392a8
+            # Start the gateway explicitly under the image's s6 supervisor;
+            # bare `sleep` only restores the last saved run intent.
+            args: ["gateway", "run"]
+            env:
+              TZ: "${TIMEZONE}"
+              HERMES_HOME: /opt/data
+              HOME: /opt/data
+              # s6 wants a writable /run, which is an emptyDir here.
+              S6_YES_I_WANT_A_WORLD_WRITABLE_RUN_BECAUSE_KUBERNETES: "1"
+              # readOnlyRootFilesystem: nothing may pip-install at runtime.
+              HERMES_DISABLE_LAZY_INSTALLS: "true"
+              # Webapp is LAN-only behind the internal gateway (reached over the
+              # VPN from away), so the bundled username/password gate is enough
+              # — there is no IdP in this cluster.
+              HERMES_DASHBOARD_BASIC_AUTH_USERNAME: admin
+              # Replay anything sent to Discord while the pod was restarting,
+              # so a mid-holiday rollout doesn't swallow a request.
+              DISCORD_MISSED_MESSAGE_BACKFILL: "true"
+            envFrom:
+              - secretRef:
+                  name: hermes
+            probes:
+              # The gateway's cron ticker rewrites this heartbeat every 60s.
+              liveness:
+                enabled: true
+                custom: true
+                spec:
+                  exec:
+                    command: &healthcheck
+                      - /bin/sh
+                      - -c
+                      - >-
+                        hb=$(cut -d. -f1 /opt/data/cron/ticker_heartbeat) &&
+                        [ $(( $(date +%s) - hb )) -lt 300 ]
+                  failureThreshold: 3
+                  periodSeconds: 30
+                  timeoutSeconds: 5
+              readiness:
+                enabled: true
+                custom: true
+                spec:
+                  exec:
+                    command: *healthcheck
+                  failureThreshold: 3
+                  periodSeconds: 10
+                  timeoutSeconds: 5
+              startup:
+                enabled: true
+                custom: true
+                spec:
+                  exec:
+                    command: *healthcheck
+                  failureThreshold: 30
+                  periodSeconds: 10
+                  timeoutSeconds: 5
+            resources:
+              requests:
+                cpu: 100m
+                memory: 1536Mi
+              limits:
+                memory: 6Gi
+            securityContext:
+              runAsNonRoot: true
+              runAsUser: 10000
+              runAsGroup: 10000
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities:
+                drop: ["ALL"]
+        pod:
+          securityContext:
+            fsGroup: 10000
+            fsGroupChangePolicy: OnRootMismatch
+            seccompProfile: { type: RuntimeDefault }
+          # Give an in-flight task a chance to finish on rollout.
+          terminationGracePeriodSeconds: 60
+
+    persistence:
+      data:
+        existingClaim: *app          # created by templates/volsync
+        globalMounts:
+          - path: /opt/data
+      # Machine-level overlay: infra-owned settings only.
+      config:
+        type: configMap
+        name: hermes-config
+        advancedMounts:
+          hermes:
+            app:
+              - path: /etc/hermes
+                readOnly: true
+      seed:
+        type: configMap
+        name: hermes-seed
+        advancedMounts:
+          hermes:
+            init:
+              - path: /etc/hermes-seed
+                readOnly: true
+      run:
+        type: emptyDir
+        globalMounts:
+          - path: /run
+      tmp:
+        type: emptyDir
+        globalMounts:
+          - path: /tmp
+
+    service:
+      app:
+        controller: *app
+        ports:
+          webapp:
+            port: 9120
+            appProtocol: kubernetes.io/wss
+
+    route:
+      app:
+        annotations:
+          glance/internal: "true"
+          glance/icon: di:robot
+          glance/description: Hermes agent
+          glance/id: Internal Apps
+        hostnames:
+          - "hermes.${SECRET_DOMAIN}"
+        parentRefs:
+          - name: internal
+            namespace: network
+            sectionName: https
+        rules:
+          - backendRefs:
+              - identifier: app
+                port: webapp
+            # Long-lived agent streams; no proxy-side cutoff.
+            timeouts:
+              request: 0s

@@ -1,0 +1,93 @@
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: hermes-config
+data:
+  # Machine-level overlay at /etc/hermes/config.yaml. It wins over the profile
+  # at the leaf, so it holds ONLY settings that are safe to own here. Keep
+  # model / providers / mcp_servers / secrets out — see hermes-seed below.
+  config.yaml: |
+    gateway:
+      multiplex_profiles: true
+
+    webapp:
+      enabled: true
+      host: 0.0.0.0
+      public_url: https://hermes.${SECRET_DOMAIN}
+      port: 9120
+
+    dashboard:
+      basic_auth:
+        username: admin   # hash + signing secret come from the Secret
+
+    terminal:
+      backend: local
+      cwd: /opt/data/workspace
+      timeout: 180
+      persistent_shell: true
+
+    approvals:
+      # Nobody watching a terminal: smart lets routine work through and asks
+      # for the rest. cron_mode: deny means a scheduled task can never
+      # self-approve something that would need a prompt.
+      mode: smart
+      cron_mode: deny
+      destructive_slash_confirm: true
+      timeout: 1800
+
+    security:
+      redact_secrets: true
+
+    telemetry:
+      shared_metrics:
+        enabled: false
+        send: false
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: hermes-seed
+data:
+  # Copied to /opt/data/config.yaml on first boot only, then owned by the
+  # agent. Edits here do NOT reach a running install — change those from
+  # the webapp (or delete the file and let it reseed).
+  profile-config.yaml: |
+    model:
+      provider: openrouter
+      default: anthropic/claude-sonnet-5.5
+
+    providers:
+      openrouter:
+        key_env: OPENROUTER_API_KEY
+
+    # Background chores go to Haiku 5.5 instead of the main model — they run
+    # constantly and don't need Sonnet.
+    auxiliary:
+      compression:
+        provider: openrouter
+        model: anthropic/claude-haiku-5.5
+      web_extract:
+        provider: openrouter
+        model: anthropic/claude-haiku-5.5
+      approval:
+        provider: openrouter
+        model: anthropic/claude-haiku-5.5
+      session_search:
+        provider: openrouter
+        model: anthropic/claude-haiku-5.5
+      title_generation:
+        provider: openrouter
+        model: anthropic/claude-haiku-5.5
+
+    mcp_servers:
+      # The whole mcp-tools group through the VirtualMCPServer. Tools arrive
+      # prefixed per workload (ha_*, flux_*, grafana_*, kubesearch_*) because
+      # tools-gateway uses prefixFormat "{workload}_". New MCPServers added to
+      # the group show up here with no change to this file.
+      toolhive:
+        url: http://vmcp-tools-gateway.ai-slop.svc.cluster.local:4483/mcp
+        # Must exceed vMCP's cold tools/list: it connects every backend on
+        # first use, and a slow one silently drops backends from the session
+        # catalogue if discovery times out first.
+        connect_timeout: 90

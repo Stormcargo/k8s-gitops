@@ -8,3 +8,4 @@ resources:
   - ./grafana-mcp/ks.yaml
   - ./ha-mcp/ks.yaml
   - ./kubesearch-mcp/ks.yaml
+  - ./hermes/ks.yaml
