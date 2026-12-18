@@ -7,5 +7,6 @@ resources:
   - ./flux-mcp/ks.yaml
   - ./grafana-mcp/ks.yaml
   - ./ha-mcp/ks.yaml
+  - ./jetkvm-mcp/ks.yaml
   - ./kubesearch-mcp/ks.yaml
   - ./hermes/ks.yaml

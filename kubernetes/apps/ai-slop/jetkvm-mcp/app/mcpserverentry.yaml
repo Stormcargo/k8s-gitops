@@ -1,0 +1,17 @@
+---
+# The MCP server built into the JetKVM firmware (Streamable HTTP at /api/mcp).
+# Nothing runs in the cluster: the vMCP gateway calls the device directly,
+# and its tools arrive prefixed jetkvm_. The IP, not the DNS name: the device
+# answers 421 to a Host header it does not know.
+apiVersion: toolhive.stacklok.dev/v1beta1
+kind: MCPServerEntry
+metadata:
+  name: jetkvm
+spec:
+  remoteUrl: http://192.168.183.10/api/mcp
+  transport: streamable-http
+  allowPrivateEndpoint: true
+  groupRef:
+    name: mcp-tools
+  externalAuthConfigRef:
+    name: jetkvm
