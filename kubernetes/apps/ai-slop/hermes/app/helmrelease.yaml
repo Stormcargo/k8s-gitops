@@ -42,6 +42,16 @@ spec:
                   install -m 0600 -o 10000 -g 10000 \
                     /etc/hermes-seed/profile-config.yaml /opt/data/config.yaml
                 fi
+
+                # SSH identity for k8s-term. Re-copied every start, so a key
+                # rotated in 1Password lands on the next restart. A secret
+                # mounted straight into ~/.ssh would be root-owned and
+                # group-readable (fsGroup), which ssh refuses.
+                install -d -m 0700 -o 10000 -g 10000 /opt/data/.ssh
+                for f in id_ed25519 known_hosts config; do
+                  install -m 0600 -o 10000 -g 10000 \
+                    "/etc/hermes-ssh/$f" "/opt/data/.ssh/$f"
+                done
             securityContext:
               runAsUser: 0
               runAsGroup: 0
@@ -158,6 +168,15 @@ spec:
           hermes:
             init:
               - path: /etc/hermes-seed
+                readOnly: true
+      ssh:
+        type: secret
+        name: hermes-ssh
+        defaultMode: 0400
+        advancedMounts:
+          hermes:
+            init:
+              - path: /etc/hermes-ssh
                 readOnly: true
       run:
         type: emptyDir
