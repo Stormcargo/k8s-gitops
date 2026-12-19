@@ -69,7 +69,7 @@ spec:
           app:
             image:
               repository: docker.io/nousresearch/hermes-agent
-              tag: v1.0.0@sha256:0e964bd756f03328d591d12e5457259fdc494f014defc800dfe36798f9d392a8
+              tag: v1.0.7@sha256:23c880e74ba785f7a6a39455a712bf2a1d4c798d63aa29034919a1464383c68f
             # Start the gateway explicitly under the image's s6 supervisor;
             # bare `sleep` only restores the last saved run intent.
             args: ["gateway", "run"]
